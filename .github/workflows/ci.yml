@@ -1,0 +1,182 @@
+name: OmniCarto-3D CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ----------------------------------------------------------------------------
+  # Matrix 1: Pure C++17 Core WITHOUT GTSAM (Native Sparse Manifold Solver)
+  # ----------------------------------------------------------------------------
+  core-native:
+    name: "Pure C++ Core (Native Solver, No GTSAM / No ROS)"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install pure C++ dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
+            libprotobuf-dev protobuf-compiler \
+            libzstd-dev liblz4-dev zlib1g-dev libgtest-dev
+
+      - name: Configure & Build (OMNICARTO_USE_GTSAM=OFF)
+        run: |
+          cmake -S . -B build_native \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_ROS2=OFF \
+            -DBUILD_TESTS=ON \
+            -DOMNICARTO_USE_GTSAM=OFF
+          cmake --build build_native -j"$(nproc)"
+
+      - name: Run GoogleTest Suites
+        run: ctest --test-dir build_native --output-on-failure
+
+  # ----------------------------------------------------------------------------
+  # Matrix 2: Pure C++17 Core WITH GTSAM 4.2 (`OMNICARTO_HAS_GTSAM=1`)
+  # ----------------------------------------------------------------------------
+  core-gtsam:
+    name: "Pure C++ Core (With GTSAM 4.2 Backend)"
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies including GTSAM 4.2 (`ros-humble-gtsam`)
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
+            libprotobuf-dev protobuf-compiler \
+            libzstd-dev liblz4-dev zlib1g-dev libgtest-dev \
+            ros-humble-gtsam
+
+      - name: Configure & Verify OMNICARTO_HAS_GTSAM=1
+        run: |
+          source /opt/ros/humble/setup.bash
+          cmake -S . -B build_gtsam \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_ROS2=OFF \
+            -DBUILD_TESTS=ON \
+            -DOMNICARTO_USE_GTSAM=ON
+          grep -q "OMNICARTO_HAS_GTSAM=1" build_gtsam/omnicarto_core/CMakeFiles/omnicarto_core.dir/flags.make
+          cmake --build build_gtsam -j"$(nproc)"
+
+      - name: Run GoogleTest Suites (Including GTSAM Factor Finite-Diff Jacobians)
+        run: |
+          source /opt/ros/humble/setup.bash
+          ctest --test-dir build_gtsam --output-on-failure
+
+  # ----------------------------------------------------------------------------
+  # Matrix 3: Full ROS 2 Humble Build + CDR Unit Tests + E2E Bag & Lifecycle Node
+  # ----------------------------------------------------------------------------
+  ros2-humble-full:
+    name: "ROS 2 Humble Full Build & E2E Integration"
+    runs-on: ubuntu-22.04
+    container:
+      image: ros:humble-ros-base
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ROS 2 Humble & C++ dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config python3-colcon-common-extensions \
+            libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
+            libprotobuf-dev protobuf-compiler \
+            libzstd-dev liblz4-dev zlib1g-dev libgtest-dev \
+            ros-humble-gtsam \
+            ros-humble-ament-cmake-gtest \
+            ros-humble-fastcdr \
+            ros-humble-rclcpp-lifecycle \
+            ros-humble-rclcpp-components \
+            ros-humble-tf2 \
+            ros-humble-tf2-ros \
+            ros-humble-sensor-msgs \
+            ros-humble-nav-msgs \
+            ros-humble-geometry-msgs \
+            ros-humble-visualization-msgs \
+            ros-humble-rosbag2-cpp \
+            ros-humble-rosbag2-storage-default-plugins \
+            ros-humble-rosidl-default-generators
+
+      - name: Colcon Build (`omnicarto_core` + `omnicarto_ros2`)
+        run: |
+          source /opt/ros/humble/setup.bash
+          colcon build --packages-select omnicarto_core omnicarto_ros2 \
+            --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
+
+      - name: Run `omnicarto_core` & `omnicarto_ros2` Unit Tests
+        run: |
+          source /opt/ros/humble/setup.bash
+          source install/setup.bash
+          ctest --test-dir build/omnicarto_core --output-on-failure
+          ctest --test-dir build/omnicarto_ros2 --output-on-failure
+
+      - name: Run End-to-End Offline Mapping + Pure Localization Test
+        run: bash tools/benchmark/run_e2e_offline_test.sh
+
+      - name: Run Live `omnicarto_node` Lifecycle & Service Integration Test
+        run: bash tools/benchmark/run_ros2_node_lifecycle_test.sh
+
+  # ----------------------------------------------------------------------------
+  # Matrix 4: OmniCarto Studio Full-Stack (config_validator_cli + FastAPI + React/Three.js)
+  # ----------------------------------------------------------------------------
+  web-studio:
+    name: "OmniCarto Studio Web Stack (C++ Validator + FastAPI + React)"
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js 20 & Python 3.11
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: omnicarto_web/frontend/package-lock.json
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install C++ dependencies & Build `config_validator_cli` + `omap_cli`
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config \
+            libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
+            libprotobuf-dev protobuf-compiler \
+            libzstd-dev liblz4-dev zlib1g-dev
+          cmake -S . -B build/omnicarto_core \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DBUILD_ROS2=OFF \
+            -DBUILD_TESTS=OFF \
+            -DOMNICARTO_USE_GTSAM=OFF
+          cmake --build build/omnicarto_core --target config_validator_cli omap_cli -j"$(nproc)"
+
+      - name: Install FastAPI Backend Dependencies & Run Pytest
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r omnicarto_web/backend/requirements.txt
+          PYTHONPATH="$PWD/omnicarto_web/backend" pytest -v omnicarto_web/backend/tests/
+
+      - name: Frontend Typecheck, Vitest & Single-Port Production Build
+        working-directory: omnicarto_web/frontend
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
+          test -f ../backend/static/index.html

@@ -1,0 +1,32 @@
+@PACKAGE_INIT@
+
+include(CMakeFindDependencyMacro)
+
+find_dependency(Threads)
+find_dependency(Eigen3 3.3 NO_MODULE)
+find_dependency(yaml-cpp)
+find_dependency(spdlog)
+
+if(@OMNICARTO_HAS_TBB@)
+  find_dependency(TBB)
+endif()
+
+if(@OMNICARTO_HAS_OPENMP@)
+  find_dependency(OpenMP)
+endif()
+
+if(@OMNICARTO_HAS_PROTOBUF@)
+  find_dependency(Protobuf)
+endif()
+
+if(@OMNICARTO_HAS_ZLIB@)
+  find_dependency(ZLIB)
+endif()
+
+if(@OMNICARTO_HAS_GTSAM@)
+  find_dependency(GTSAM)
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/omnicarto_coreTargets.cmake")
+
+check_required_components(omnicarto_core)

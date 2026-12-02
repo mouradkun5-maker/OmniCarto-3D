@@ -1,0 +1,109 @@
+# ==============================================================================
+# OmniCarto-3D Platform Template 4: Handheld / Backpack Outdoor RTK Mapping
+# ==============================================================================
+# Target Hardware: Handheld surveyor rig, backpack mapper, or mobile mapping vehicle
+#   with 64/128-beam 3D LiDAR + IMU + single/dual-antenna RTK-GNSS receiver.
+# Key Adaptations:
+#   - Enlarged operator self-occlusion bounding box removes human carrier points.
+#   - Reinforced degeneracy nullspace projection for open plazas & bridges.
+#   - Automatic 4-DoF RANSAC-Umeyama local-to-ENU GeoAnchor alignment, exact GNSS
+#     lever-arm compensation, Z-axis covariance inflation, and chi^2 NLOS jump gating.
+# ==============================================================================
+
+platform:
+  type: "HANDHELD"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false
+  enable_wheel_odometry: false
+  enable_z_damping: false
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 200.0
+    gravity_norm_mps2: 9.81
+    accel_noise_cov: {diagonal: [2.0e-3, 2.0e-3, 2.0e-3]}
+    gyro_noise_cov:  {diagonal: [1.5e-4, 1.5e-4, 1.5e-4]}
+    accel_bias_rw_cov: {diagonal: [5.0e-6, 5.0e-6, 5.0e-6]}
+    gyro_bias_rw_cov:  {diagonal: [5.0e-7, 5.0e-7, 5.0e-7]}
+
+  lidars:
+    - sensor_id: 0
+      name: "ouster_os1_64"
+      model: "ouster_os1_64"
+      scan_rate_hz: 10.0
+      min_range_m: 0.8
+      max_range_m: 120.0
+      range_noise_std_m: 0.015
+      angle_noise_std_rad: 0.0006
+      self_occlusion_box:
+        enabled: true
+        min_bound: [-0.75, -0.50, -1.70]  # Filters backpack operator body & legs
+        max_bound: [0.35, 0.50, 0.20]
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "os_sensor"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.0, 0.0, 0.06]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: false
+
+  gnss:
+    enabled: true
+    sensor_id: 0
+    frame_id: "gnss_antenna"
+    parent_frame: "imu_link"
+    lever_arm_in_imu: [-0.08, 0.0, 0.42]  # Surveyed GNSS antenna pole offset in IMU frame
+    time_offset_sec: 0.0
+    z_cov_scale: 2.5                      # Inflates GNSS vertical uncertainty vs LiDAR/IMU
+    max_hdop: 2.0
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.05
+    latency_guard_sec: 0.01
+    sensor_offline_timeout_sec: 0.50
+    ieskf_max_iterations: 6
+    ieskf_convergence_eps: 1.0e-4
+    estimate_lidar_extrinsics: false
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 200000
+    degeneracy_eigenvalue_threshold: 120.0
+  backend:
+    keyframe_translation_m: 0.6
+    keyframe_rotation_rad: 0.25
+    submap_keyframe_count: 25
+    enable_loop_closure: true
+    enable_rtk_fusion: true
+    enable_landmark_fusion: true
+  localization:
+    correction_rate_hz: 3.0
+    fixed_lag_window_size: 12
+    local_map_extract_radius_m: 60.0
+    scan_to_map_truncation_dist_m: 0.35
+    max_translation_correction_speed_mps: 0.40
+    max_rotation_correction_speed_radps: 0.25
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.32
+    lost_inlier_ratio_threshold: 0.14
+    lost_consecutive_frames: 5
+    reloc_descriptor_top_k: 8
+    reloc_significance_ratio: 1.20
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/ouster/imu"
+  gnss_topic: "/rtk/fix"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/ouster/points"
+      msg_type: "PointCloud2"

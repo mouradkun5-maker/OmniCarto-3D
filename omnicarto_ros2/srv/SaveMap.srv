@@ -1,0 +1,11 @@
+# Saves the current SLAM map to `.omap` and optionally exports a colored `.pcd` or `.ply` cloud.
+string omap_path
+string pcd_path
+bool run_final_ba true
+string color_mode "elevation"
+float64 voxel_leaf_m 0.0
+---
+bool success
+string message
+uint64 num_submaps
+uint64 total_points

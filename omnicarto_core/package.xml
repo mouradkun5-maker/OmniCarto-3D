@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
+<package format="3">
+  <name>omnicarto_core</name>
+  <version>0.1.0</version>
+  <description>Pure modern C++17 core SLAM library for OmniCarto-3D (zero ROS/middleware dependency).</description>
+  <maintainer email="maintainer@omnicarto.org">OmniCarto-3D Team</maintainer>
+  <license>Apache-2.0</license>
+
+  <buildtool_depend>cmake</buildtool_depend>
+  <depend>eigen</depend>
+  <depend>yaml-cpp</depend>
+  <depend>spdlog</depend>
+  <depend>tbb</depend>
+  <test_depend>ament_cmake_gtest</test_depend>
+
+  <export>
+    <build_type>cmake</build_type>
+  </export>
+</package>

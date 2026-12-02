@@ -1,0 +1,90 @@
+# ==============================================================================
+# OmniCarto-3D Dataset Preset: Livox Avia (FAST-LIO2 Official Benchmark Bags)
+# Highlights:
+#   - Native XCDR1 `livox_ros_driver2/msg/CustomMsg` decoding (no Livox SDK needed!)
+#   - Built-in Avia IMU outputs acceleration in `g` (~1.0) -> `imu_acc_unit_is_g: true`
+# ==============================================================================
+
+platform:
+  type: "HANDHELD"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false
+  enable_wheel_odometry: false
+  enable_z_damping: false
+  enable_gravity_alignment: true
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "livox_imu"
+    rate_hz: 200.0
+    gravity_norm_mps2: 9.81
+    imu_acc_unit_is_g: true       # CRITICAL: Livox Avia built-in IMU outputs accel in g (~1.0)!
+    acc_scale: 1.0                # Effective scale = 1.0 * 9.81 = 9.81 m/s^2
+    accel_noise_cov: {diagonal: [1.0e-2, 1.0e-2, 1.0e-2]}
+    gyro_noise_cov: {diagonal: [1.0e-3, 1.0e-3, 1.0e-3]}
+    accel_bias_rw_cov: {diagonal: [1.0e-5, 1.0e-5, 1.0e-5]}
+    gyro_bias_rw_cov: {diagonal: [1.0e-6, 1.0e-6, 1.0e-6]}
+
+  lidars:
+    - sensor_id: 0
+      name: "livox_avia"
+      model: "livox_avia"
+      scan_rate_hz: 10.0
+      min_range_m: 0.5
+      max_range_m: 180.0
+      range_noise_std_m: 0.02
+      angle_noise_std_rad: 0.001
+      point_time_reference: "start"  # CustomMsg `offset_time` (ns) relative to `timebase`
+      extrinsic:
+        # Official Livox Avia / FAST-LIO2 factory extrinsic: R = I, t = [0.04165, 0.02326, -0.0284] m
+        parent_frame: "livox_imu"
+        child_frame: "livox_frame"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.04165, 0.02326, -0.0284]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: false
+
+  gnss:
+    enabled: false
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.10        # 10 Hz CustomMsg integration window
+    latency_guard_sec: 0.01
+    sensor_offline_timeout_sec: 0.5
+    ieskf_max_iterations: 5
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 150000
+    degeneracy_eigenvalue_threshold: 80.0
+  backend:
+    keyframe_translation_m: 0.8
+    keyframe_rotation_rad: 0.25
+    submap_keyframe_count: 15
+    enable_loop_closure: true
+    enable_rtk_fusion: false
+    enable_landmark_fusion: false
+  localization:
+    correction_rate_hz: 4.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 50.0
+    scan_to_map_truncation_dist_m: 0.30
+    max_translation_correction_speed_mps: 0.35
+    max_rotation_correction_speed_radps: 0.25
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.30
+    reloc_significance_ratio: 1.20
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/livox/imu"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/livox/lidar"
+      msg_type: "LivoxCustomMsg"

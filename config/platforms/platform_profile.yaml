@@ -1,0 +1,25 @@
+# Layer 1: Platform Kinematics & Default Profile (UGV Differential-Drive)
+platform:
+  type: "UGV"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false
+  enable_wheel_odometry: true
+  enable_z_damping: true
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.05
+    latency_guard_sec: 0.01
+    sensor_offline_timeout_sec: 0.5
+    ieskf_max_iterations: 4
+    ieskf_convergence_eps: 1.0e-4
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 100000
+    degeneracy_eigenvalue_threshold: 100.0
+  backend:
+    keyframe_translation_m: 0.5
+    keyframe_rotation_rad: 0.2618
+    submap_keyframe_count: 20

@@ -1,0 +1,73 @@
+# Layer 2: Multi-Sensor Calibration Rig (Dual Heterogeneous LiDAR + IMU + Wheel + RTK)
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 200.0
+    gravity_norm_mps2: 9.81
+    accel_noise_cov: [1.0e-3, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, 0.0, 1.0e-3]
+    gyro_noise_cov: [1.0e-4, 0.0, 0.0, 0.0, 1.0e-4, 0.0, 0.0, 0.0, 1.0e-4]
+    accel_bias_rw_cov: [1.0e-6, 0.0, 0.0, 0.0, 1.0e-6, 0.0, 0.0, 0.0, 1.0e-6]
+    gyro_bias_rw_cov: [1.0e-7, 0.0, 0.0, 0.0, 1.0e-7, 0.0, 0.0, 0.0, 1.0e-7]
+
+  lidars:
+    - sensor_id: 0
+      name: "primary_roof_lidar"
+      model: "hesai_xt32"
+      scan_rate_hz: 10.0
+      min_range_m: 0.5
+      max_range_m: 100.0
+      range_noise_std_m: 0.01
+      angle_noise_std_rad: 0.0005
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_roof"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.15, 0.0, 0.45]
+        time_offset_sec: 0.0
+
+    - sensor_id: 1
+      name: "front_blindspot_lidar"
+      model: "livox_mid360"
+      scan_rate_hz: 15.0
+      min_range_m: 0.2
+      max_range_m: 40.0
+      range_noise_std_m: 0.03
+      angle_noise_std_rad: 0.0015
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_front"
+        rotation: {w: 0.9961947, x: 0.0, y: 0.0871557, z: 0.0}
+        translation: [0.48, 0.0, 0.12]
+        time_offset_sec: 0.0025
+
+  wheel_odom:
+    enabled: true
+    sensor_id: 0
+    velocity_cov: [2.5e-3, 0.0, 0.0, 0.0, 1.0e-3, 0.0, 0.0, 0.0, 1.0e-3]
+    extrinsic:
+      parent_frame: "imu_link"
+      child_frame: "base_link"
+      rotation: [1.0, 0.0, 0.0, 0.0]
+      translation: [-0.10, 0.0, -0.25]
+      time_offset_sec: 0.0
+
+  gnss:
+    enabled: true
+    sensor_id: 0
+    frame_id: "gnss_antenna"
+    parent_frame: "imu_link"
+    lever_arm_in_imu: [-0.20, 0.15, 0.60]
+    time_offset_sec: 0.0
+    z_cov_scale: 2.5
+    max_hdop: 2.0
+
+  cameras:
+    - sensor_id: 0
+      name: "front_fiducial_cam"
+      extrinsic:
+        parent_frame: "lidar_front"
+        child_frame: "camera_front"
+        rotation: {w: 0.5, x: -0.5, y: 0.5, z: -0.5}
+        translation: [0.04, 0.0, -0.05]
+        time_offset_sec: 0.001

@@ -1,0 +1,8 @@
+# Switches runtime operating mode among "MAPPING", "PURE_LOCALIZATION", and "IDLE".
+string target_mode
+string omap_path
+---
+bool success
+string previous_mode
+string current_mode
+string message

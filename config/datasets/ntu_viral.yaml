@@ -1,0 +1,127 @@
+# ==============================================================================
+# OmniCarto-3D Dataset Preset: NTU VIRAL (Dual Ouster OS1-16 + VectorNav VN-100 UAV)
+# Point-level multi-LiDAR fusion (Horizontal + Vertical OS1-16) with Leica GT
+# ==============================================================================
+
+platform:
+  type: "UAV"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false
+  enable_wheel_odometry: false
+  enable_z_damping: false
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 388.5                 # Measured on tnp_01: /imu/imu @ 388.54 Hz (VN-100)
+    gravity_norm_mps2: 9.781       # Singapore local gravity (1.35 deg N)
+    imu_acc_unit_is_g: false       # Measured |a| = 9.56 m/s^2
+    invert_accel: false            # Genuine Z-down physical mounting (matches Ouster1 Z-down)
+    acc_scale: 1.0
+    accel_noise_cov: {diagonal: [1.0e-2, 1.0e-2, 1.0e-2]}
+    gyro_noise_cov: {diagonal: [1.0e-3, 1.0e-3, 1.0e-3]}
+    accel_bias_rw_cov: {diagonal: [5.0e-5, 5.0e-5, 5.0e-5]}
+    gyro_bias_rw_cov: {diagonal: [1.0e-5, 1.0e-5, 1.0e-5]}
+
+  lidars:
+    - sensor_id: 0
+      name: "os1_horz"
+      model: "ouster_os1_16"
+      scan_rate_hz: 10.0           # Measured on tnp_01: /os1_cloud_node1/points @ 10.00 Hz (2048x16)
+      min_range_m: 1.0             # Filter UAV airframe/propeller self-returns
+      max_range_m: 100.0
+      range_noise_std_m: 0.03
+      angle_noise_std_rad: 0.002
+      point_time_reference: "start" # Ouster `t` (UINT32 ns) is [0.0, +0.0938s] relative to scan start
+      extrinsic:
+        # Official NTU VIRAL `lidar_horz.yaml` T_Body2Lidar
+        parent_frame: "imu_link"
+        child_frame: "sensor1/os_sensor"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [-0.050, 0.000, 0.055]
+        time_offset_sec: 0.0
+
+    - sensor_id: 1
+      name: "os1_vert"
+      model: "ouster_os1_16"
+      scan_rate_hz: 10.0           # Measured on tnp_01: /os1_cloud_node2/points @ 10.00 Hz (2048x16)
+      min_range_m: 1.0
+      max_range_m: 100.0
+      range_noise_std_m: 0.03
+      angle_noise_std_rad: 0.002
+      point_time_reference: "start" # Ouster `t` (UINT32 ns) is [0.0, +0.0938s] relative to scan start
+      extrinsic:
+        # Official NTU VIRAL `lidar_vert.yaml` T_Body2Lidar:
+        # R = [[-1, 0, 0], [0, 0, 1], [0, 1, 0]] -> q(w,x,y,z) = (0, 0, sqrt(2)/2, sqrt(2)/2)
+        parent_frame: "imu_link"
+        child_frame: "sensor2/os_sensor"
+        rotation: {w: 0.0, x: 0.0, y: 0.7071067811865476, z: 0.7071067811865476}
+        translation: [-0.550, 0.030, 0.050]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: false
+    sensor_id: 0
+    velocity_cov: {diagonal: [0.05, 0.05, 0.05]}
+    extrinsic:
+      parent_frame: "imu_link"
+      child_frame: "base_link"
+      rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+      translation: [0.0, 0.0, 0.0]
+      time_offset_sec: 0.0
+
+  gnss:
+    enabled: false
+    sensor_id: 0
+    frame_id: "gps_link"
+    parent_frame: "imu_link"
+    lever_arm_in_imu: [0.0, 0.0, 0.0]
+    time_offset_sec: 0.0
+    z_cov_scale: 2.0
+    max_hdop: 2.0
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.10         # 10 Hz synchronized dual-LiDAR point-level slice
+    latency_guard_sec: 0.02
+    sensor_offline_timeout_sec: 1.0
+    ieskf_max_iterations: 5
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 200000
+    degeneracy_eigenvalue_threshold: 80.0
+  backend:
+    keyframe_translation_m: 1.0
+    keyframe_rotation_rad: 0.25
+    submap_keyframe_count: 15
+    enable_loop_closure: true
+    enable_rtk_fusion: false
+    enable_landmark_fusion: false
+  localization:
+    correction_rate_hz: 5.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 50.0
+    scan_to_map_truncation_dist_m: 0.30
+    max_translation_correction_speed_mps: 0.50
+    max_rotation_correction_speed_radps: 0.35
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.30
+    reloc_significance_ratio: 1.20
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  extrinsic_source: "yaml"
+  publish_odom_tf: true
+  imu_topic: "/imu/imu"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/os1_cloud_node1/points"
+      msg_type: "PointCloud2"
+    - sensor_id: 1
+      topic: "/os1_cloud_node2/points"
+      msg_type: "PointCloud2"

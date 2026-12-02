@@ -1,0 +1,34 @@
+services:
+  omnicarto_slam:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ros2_humble
+    image: omnicarto3d:humble
+    network_mode: host
+    ipc: host
+    volumes:
+      - ../config:/opt/omnicarto/config:ro
+      - ../maps:/opt/omnicarto/maps
+    command: >
+      ros2 launch omnicarto_ros2 omnicarto.launch.py
+      platform:=ugv_diff
+      mode:=MAPPING
+      autostart:=true
+
+  omnicarto_studio:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ros2_humble
+    image: omnicarto3d:humble
+    profiles: ["studio"]
+    ports:
+      - "8080:8080"
+    environment:
+      - OMNICARTO_DATA_ROOTS=/opt/omnicarto/config:/opt/omnicarto/maps:/opt/omnicarto/dataset:/opt/omnicarto/output
+    volumes:
+      - ../config:/opt/omnicarto/config
+      - ../maps:/opt/omnicarto/maps
+      - ../dataset:/opt/omnicarto/dataset
+      - ../omnicarto_web:/opt/omnicarto/omnicarto_web
+    command: >
+      bash /opt/omnicarto/omnicarto_web/run_studio.sh --host 0.0.0.0 --port 8080

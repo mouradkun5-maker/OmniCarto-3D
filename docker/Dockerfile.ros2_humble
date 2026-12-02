@@ -1,0 +1,124 @@
+# syntax=docker/dockerfile:1
+# ==============================================================================
+# OmniCarto-3D Multi-Stage Production & Dual-Backend Verification Dockerfile
+# Supports both amd64 (x86_64 Workstation/IPC) and arm64 (NVIDIA Jetson Orin)
+# Verifies BOTH:
+#   1) Native Sparse Lie-Manifold Solver (`OMNICARTO_USE_GTSAM=OFF`)
+#   2) GTSAM 4.2 iSAM2 Backend (`OMNICARTO_USE_GTSAM=ON` via `ros-humble-gtsam`)
+#   3) ROS 2 Humble Lifecycle Adapter + Livox XCDR1 & Streaming Sorter Tests
+# ==============================================================================
+
+ARG ROS_DISTRO=humble
+ARG WITH_GTSAM=ON
+
+# ------------------------------------------------------------------------------
+# Stage 1: Builder (Toolchain, Dual-Backend Unit Test Gate & Colcon Build)
+# ------------------------------------------------------------------------------
+FROM ros:${ROS_DISTRO}-ros-base AS builder
+
+ARG ROS_DISTRO
+ARG WITH_GTSAM
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential \
+    cmake \
+    git \
+    pkg-config \
+    libeigen3-dev \
+    libtbb-dev \
+    libyaml-cpp-dev \
+    libspdlog-dev \
+    libprotobuf-dev \
+    protobuf-compiler \
+    libzstd-dev \
+    liblz4-dev \
+    zlib1g-dev \
+    libgtest-dev \
+    python3-colcon-common-extensions \
+    ros-${ROS_DISTRO}-gtsam \
+    ros-${ROS_DISTRO}-ament-cmake-gtest \
+    ros-${ROS_DISTRO}-fastcdr \
+    ros-${ROS_DISTRO}-rclcpp-lifecycle \
+    ros-${ROS_DISTRO}-rclcpp-components \
+    ros-${ROS_DISTRO}-tf2 \
+    ros-${ROS_DISTRO}-tf2-ros \
+    ros-${ROS_DISTRO}-sensor-msgs \
+    ros-${ROS_DISTRO}-nav-msgs \
+    ros-${ROS_DISTRO}-geometry-msgs \
+    ros-${ROS_DISTRO}-visualization-msgs \
+    ros-${ROS_DISTRO}-rosbag2-cpp \
+    ros-${ROS_DISTRO}-rosbag2-storage-default-plugins \
+    ros-${ROS_DISTRO}-rosidl-default-generators \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /ws/src/omnicarto_3d_3d_slam
+COPY . .
+
+# 1A. Verify Pure C++ Core WITHOUT GTSAM (Native Sparse Manifold Solver)
+RUN cmake -S . -B /tmp/core_native \
+      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+      -DBUILD_ROS2=OFF \
+      -DBUILD_TESTS=ON \
+      -DOMNICARTO_USE_GTSAM=OFF \
+    && cmake --build /tmp/core_native -j"$(nproc)" \
+    && ctest --test-dir /tmp/core_native --output-on-failure \
+    && rm -rf /tmp/core_native
+
+# 1B. Verify Pure C++ Core WITH GTSAM 4.2 (`OMNICARTO_HAS_GTSAM=1`)
+RUN if [ "${WITH_GTSAM}" = "ON" ]; then \
+      /bin/bash -c "source /opt/ros/${ROS_DISTRO}/setup.bash && \
+        cmake -S . -B /tmp/core_gtsam \
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+          -DBUILD_ROS2=OFF \
+          -DBUILD_TESTS=ON \
+          -DOMNICARTO_USE_GTSAM=ON && \
+        grep -q 'OMNICARTO_HAS_GTSAM=1' /tmp/core_gtsam/omnicarto_core/CMakeFiles/omnicarto_core.dir/flags.make && \
+        cmake --build /tmp/core_gtsam -j$(nproc) && \
+        ctest --test-dir /tmp/core_gtsam --output-on-failure && \
+        rm -rf /tmp/core_gtsam"; \
+    fi
+
+# 2. Build ROS 2 Packages (`omnicarto_core` + `omnicarto_ros2`) & Run ROS 2 Unit Tests
+WORKDIR /ws
+RUN /bin/bash -c "source /opt/ros/${ROS_DISTRO}/setup.bash && \
+    colcon build --packages-select omnicarto_core omnicarto_ros2 \
+      --cmake-args -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_TESTING=ON \
+                   -DOMNICARTO_USE_GTSAM=${WITH_GTSAM} && \
+    ctest --test-dir /ws/build/omnicarto_ros2 --output-on-failure"
+
+# ------------------------------------------------------------------------------
+# Stage 2: Slim Production Runtime Image
+# ------------------------------------------------------------------------------
+FROM ros:${ROS_DISTRO}-ros-base AS runtime
+
+ARG ROS_DISTRO
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    libtbb12 \
+    libyaml-cpp0.7 \
+    libspdlog1 \
+    libprotobuf23 \
+    libzstd1 \
+    liblz4-1 \
+    zlib1g \
+    ros-${ROS_DISTRO}-gtsam \
+    ros-${ROS_DISTRO}-rclcpp-lifecycle \
+    ros-${ROS_DISTRO}-rclcpp-components \
+    ros-${ROS_DISTRO}-tf2-ros \
+    ros-${ROS_DISTRO}-sensor-msgs \
+    ros-${ROS_DISTRO}-nav-msgs \
+    ros-${ROS_DISTRO}-visualization-msgs \
+    ros-${ROS_DISTRO}-rosbag2-cpp \
+    ros-${ROS_DISTRO}-rosbag2-storage-default-plugins \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/omnicarto
+COPY --from=builder /ws/install /opt/omnicarto/install
+
+RUN echo "source /opt/ros/\${ROS_DISTRO}/setup.bash" >> /etc/bash.bashrc && \
+    echo "source /opt/omnicarto/install/setup.bash" >> /etc/bash.bashrc
+
+ENTRYPOINT ["/bin/bash", "-c", "source /opt/ros/${ROS_DISTRO}/setup.bash && source /opt/omnicarto/install/setup.bash && exec \"$@\"", "--"]
+CMD ["ros2", "launch", "omnicarto_ros2", "omnicarto.launch.py", "platform:=ugv_diff"]

@@ -1,0 +1,6 @@
+# Triggers global relocalization (with an optional manual initial pose hint in map frame).
+bool use_pose_hint false
+geometry_msgs/Pose initial_pose_hint
+---
+bool success
+string message

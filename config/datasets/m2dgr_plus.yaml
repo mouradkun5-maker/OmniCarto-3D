@@ -1,0 +1,107 @@
+# ==============================================================================
+# OmniCarto-3D Dataset Preset: M2DGR-Plus (RoboSense 16 + IMU + Wheel Odom + F9P RTK GNSS)
+# Full multi-modal UGV fusion with wheel slip gating & RTK lever-arm ENU anchoring
+# ==============================================================================
+
+platform:
+  type: "UGV"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: true
+  enable_wheel_odometry: true
+  enable_z_damping: false
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 100.0                 # Measured on parking1.bag: /imu @ 99.99 Hz
+    gravity_norm_mps2: 9.81
+    imu_acc_unit_is_g: false       # Measured |a| = 9.8171 m/s^2
+    invert_accel: true # parking1 /imu outputs negated specific force (a_z = -9.817 at rest, gyro_z matches +odom_wz)
+    acc_scale: 1.0
+    accel_noise_cov: {diagonal: [5.0e-3, 5.0e-3, 5.0e-3]}
+    gyro_noise_cov: {diagonal: [5.0e-4, 5.0e-4, 5.0e-4]}
+    accel_bias_rw_cov: {diagonal: [1.0e-5, 1.0e-5, 1.0e-5]}
+    gyro_bias_rw_cov: {diagonal: [1.0e-6, 1.0e-6, 1.0e-6]}
+
+  lidars:
+    - sensor_id: 0
+      name: "robosense_16"
+      model: "robosense_rs16"
+      scan_rate_hz: 5.0            # Measured on parking1.bag: /rslidar_points @ 5.01 Hz (3576x16)
+      min_range_m: 0.8
+      max_range_m: 120.0
+      range_noise_std_m: 0.025
+      angle_noise_std_rad: 0.0015
+      point_time_reference: "auto" # No per-point time field in parking1; falls back to header.stamp
+      extrinsic:
+        # Nominal M2DGR-Plus T_imu_rslidar calibration
+        parent_frame: "imu_link"
+        child_frame: "rslidar"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.0, 0.0, 0.28]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: true
+    sensor_id: 0
+    velocity_cov: {diagonal: [1.5e-2, 1.5e-2, 1.0e-1]}
+    extrinsic:
+      parent_frame: "imu_link"
+      child_frame: "wheel_base"
+      rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+      translation: [0.0, 0.0, -0.35]
+      time_offset_sec: 0.0
+
+  gnss:
+    enabled: true                 # Disabled for parking1 (non-RTK / occluded parking lot GNSS)
+    sensor_id: 0
+    frame_id: "ublox_antenna"
+    parent_frame: "imu_link"
+    lever_arm_in_imu: [-0.15, 0.0, 0.42]
+    time_offset_sec: 0.0
+    z_cov_scale: 2.0
+    max_hdop: 2.0
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.20         # Match 5 Hz /rslidar_points scan period
+    latency_guard_sec: 0.02
+    sensor_offline_timeout_sec: 1.0
+    ieskf_max_iterations: 5
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 150000
+    degeneracy_eigenvalue_threshold: 85.0
+  backend:
+    keyframe_translation_m: 1.0
+    keyframe_rotation_rad: 0.25
+    submap_keyframe_count: 15
+    enable_loop_closure: true
+    enable_rtk_fusion: true
+    enable_landmark_fusion: false
+  localization:
+    correction_rate_hz: 4.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 50.0
+    scan_to_map_truncation_dist_m: 0.30
+    max_translation_correction_speed_mps: 0.35
+    max_rotation_correction_speed_radps: 0.25
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.32
+    reloc_significance_ratio: 1.20
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/imu"
+  wheel_odom_topic: "/odom"
+  gnss_topic: "/ublox_driver/receiver_lla"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/rslidar_points"
+      msg_type: "PointCloud2"

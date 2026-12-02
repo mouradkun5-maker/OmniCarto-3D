@@ -1,0 +1,44 @@
+# Build & ROS 2 Colcon Artifacts
+build/
+build_*/
+install/
+log/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+*.a
+*.so
+*.o
+
+# Python & Pytest
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Node.js & Frontend Build Outputs
+node_modules/
+omnicarto_web/frontend/dist/
+omnicarto_web/backend/static/
+omnicarto_web/.cache/
+*.tsbuildinfo
+
+# Backups, Logs, Datasets & Large Map / Bag Artifacts
+*.bak
+*.tmp
+*.log
+.DS_Store
+dataset/
+maps/
+output/
+*.bag
+*.db3
+*.mcap
+*.omap
+*.pcd
+*.ply
+*.zip
+*.docx
+omnicarto_3d_3d_slam.md
+omnicarto_3d_3d_slam_agent.md

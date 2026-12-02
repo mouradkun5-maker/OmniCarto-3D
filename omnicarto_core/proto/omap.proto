@@ -1,0 +1,126 @@
+syntax = "proto2";
+
+package omnicarto.io.proto;
+
+message Vector3dProto {
+  optional double x = 1;
+  optional double y = 2;
+  optional double z = 3;
+}
+
+message QuaterniondProto {
+  optional double w = 1;
+  optional double x = 2;
+  optional double y = 3;
+  optional double z = 4;
+}
+
+message Pose3dProto {
+  optional QuaterniondProto rotation = 1;
+  optional Vector3dProto translation = 2;
+}
+
+message Matrix3dProto {
+  repeated double values = 1 [packed = true];  // 9 row-major IEEE-754 doubles
+}
+
+message Matrix6dProto {
+  repeated double values = 1 [packed = true];  // 36 row-major IEEE-754 doubles
+}
+
+message HeaderProto {
+  optional uint32 format_version = 1;
+  optional int64 created_unix_ns = 2;
+  optional uint32 platform_type = 3;
+  optional string map_frame_id = 4;
+  optional string description = 5;
+
+  optional bool has_geo_anchor = 6;
+  optional Vector3dProto geo_anchor_lla_deg_m = 7;
+  optional Pose3dProto t_enu_local = 8;
+  optional bool map_in_enu_frame = 9;
+}
+
+message KeyframeProto {
+  optional uint64 id = 1;
+  optional uint64 submap_id = 2;
+  optional int64 timestamp_ns = 3;
+  optional Pose3dProto t_odom_imu = 4;
+  optional Pose3dProto t_world_imu = 5;
+  optional Matrix6dProto frontend_pose_covariance = 6;
+  optional bool is_degenerate = 7;
+  repeated double cloud_in_imu_xyz = 8 [packed = true];
+}
+
+message PoseGraphEdgeProto {
+  optional uint64 from_kf_id = 1;
+  optional uint64 to_kf_id = 2;
+  optional bool is_loop_closure = 3;
+  optional Pose3dProto measured_t_from_to = 4;
+  optional Matrix6dProto covariance = 5;
+  optional uint32 robust_kernel_type = 6;
+  optional double robust_kernel_scale = 7;
+}
+
+message PoseGraphProto {
+  repeated KeyframeProto keyframes = 1;
+  repeated PoseGraphEdgeProto edges = 2;
+}
+
+message SubmapProto {
+  optional uint64 id = 1;
+  optional uint64 anchor_keyframe_id = 2;
+  optional int64 start_timestamp_ns = 3;
+  optional int64 end_timestamp_ns = 4;
+  optional uint32 state = 5;
+  optional Pose3dProto t_world_submap = 6;
+  optional Pose3dProto t_odom_submap = 7;
+  repeated uint64 keyframe_ids = 8 [packed = true];
+  repeated double local_cloud_xyz = 9 [packed = true];
+  repeated float local_intensities = 10 [packed = true];
+}
+
+message SubmapCollectionProto {
+  repeated SubmapProto submaps = 1;
+}
+
+message ScanContextEntryProto {
+  optional uint64 submap_id = 1;
+  optional int32 rows = 2;
+  optional int32 cols = 3;
+  optional int32 non_empty_bins = 4;
+  repeated double sc_matrix = 5 [packed = true];
+  repeated double ring_key = 6 [packed = true];
+  repeated double sector_norms = 7 [packed = true];
+}
+
+message DescriptorIndexProto {
+  optional int32 num_rings = 1;
+  optional int32 num_sectors = 2;
+  optional double max_radius_m = 3;
+  optional double min_radius_m = 4;
+  optional double sensor_height_offset_m = 5;
+  optional uint64 ring_key_preselect_candidates = 6;
+  repeated ScanContextEntryProto entries = 7;
+}
+
+message Landmark6DProto {
+  optional int32 landmark_id = 1;
+  optional bool is_known_survey = 2;
+  optional uint32 source = 3;
+  optional Pose3dProto t_world_landmark = 4;
+  optional Matrix6dProto covariance = 5;
+}
+
+message Landmark3DProto {
+  optional int32 landmark_id = 1;
+  optional bool is_known_survey = 2;
+  optional uint32 source = 3;
+  optional Vector3dProto p_world_landmark = 4;
+  optional Matrix3dProto covariance = 5;
+}
+
+message LandmarkDatabaseProto {
+  repeated Landmark6DProto landmarks_6d = 1;
+  repeated Landmark3DProto landmarks_3d = 2;
+}

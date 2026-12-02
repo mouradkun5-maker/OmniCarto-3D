@@ -1,0 +1,109 @@
+# ==============================================================================
+# OmniCarto-3D Platform Template 3: Legged (Quadruped / Humanoid Robot)
+# ==============================================================================
+# Target Hardware: Unitree Go2/B2, Boston Dynamics Spot, ANYmal, or bipedal humanoid
+#   equipped with hemispherical 3D LiDAR + IMU + joint/foot kinematic leg odometry.
+# Key Adaptations:
+#   - Clamps high-frequency foot-strike IMU impact spikes (45 m/s^2, 20 rad/s).
+#   - Fuses 3-DoF kinematic leg velocity odometry with chi^2 slip/flight-phase gating
+#     while keeping NHC & Z-damping disabled (omnidirectional trotting & stair climbing!).
+# ==============================================================================
+
+platform:
+  type: "LEGGED"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false  # Quadrupeds crab-walk laterally & climb stairs
+  enable_wheel_odometry: true             # Used for 3D foot-kinematic leg velocity fusion
+  enable_z_damping: false
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 9.348        # 3-DoF 97.5% chi^2 gate rejects foot-slip spikes
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 250.0
+    gravity_norm_mps2: 9.81
+    accel_noise_cov: {diagonal: [6.4e-3, 6.4e-3, 9.0e-3]}   # Inflated for gait impact shocks
+    gyro_noise_cov:  {diagonal: [4.0e-4, 4.0e-4, 4.0e-4]}
+    accel_bias_rw_cov: {diagonal: [2.5e-5, 2.5e-5, 2.5e-5]}
+    gyro_bias_rw_cov:  {diagonal: [2.5e-6, 2.5e-6, 2.5e-6]}
+
+  lidars:
+    - sensor_id: 0
+      name: "head_dome_mid360"
+      model: "livox_mid360"
+      scan_rate_hz: 10.0
+      min_range_m: 0.35
+      max_range_m: 60.0
+      range_noise_std_m: 0.02
+      angle_noise_std_rad: 0.0012
+      self_occlusion_box:
+        enabled: true
+        min_bound: [-0.55, -0.30, -0.45]
+        max_bound: [0.35, 0.30, 0.08]
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_dome"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.22, 0.0, 0.14]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: true
+    sensor_id: 0
+    velocity_cov: {diagonal: [6.4e-3, 6.4e-3, 1.0e-2]}
+    extrinsic:
+      parent_frame: "imu_link"
+      child_frame: "trunk_link"
+      rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+      translation: [0.0, 0.0, 0.0]
+      time_offset_sec: 0.0
+
+  gnss:
+    enabled: false
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.04                # 25 Hz balances gait oscillation deskewing & point density
+    latency_guard_sec: 0.008
+    sensor_offline_timeout_sec: 0.50
+    ieskf_max_iterations: 6
+    ieskf_convergence_eps: 1.0e-4
+    estimate_lidar_extrinsics: false
+    ivox_resolution_m: 0.4
+    ivox_max_voxels: 120000
+    degeneracy_eigenvalue_threshold: 90.0
+  backend:
+    keyframe_translation_m: 0.45
+    keyframe_rotation_rad: 0.22
+    submap_keyframe_count: 18
+    enable_loop_closure: true
+    enable_rtk_fusion: false
+    enable_landmark_fusion: true
+  localization:
+    correction_rate_hz: 3.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 40.0
+    scan_to_map_truncation_dist_m: 0.30
+    max_translation_correction_speed_mps: 0.35
+    max_rotation_correction_speed_radps: 0.25
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.35
+    lost_inlier_ratio_threshold: 0.15
+    lost_consecutive_frames: 5
+    reloc_descriptor_top_k: 6
+    reloc_significance_ratio: 1.20
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/legged/imu"
+  wheel_odom_topic: "/legged/leg_odometry"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/legged/lidar/points"
+      msg_type: "PointCloud2"

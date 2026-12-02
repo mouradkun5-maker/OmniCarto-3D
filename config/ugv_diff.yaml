@@ -1,0 +1,140 @@
+# ==============================================================================
+# OmniCarto-3D Platform Template 2: UGV / AGV (Differential-Drive / Forklift)
+# ==============================================================================
+# Target Hardware: Warehouse AMR, autonomous forklift, or outdoor inspection UGV
+#   with high-precision roof mechanical LiDAR + wide-FoV blindspot solid-state LiDAR,
+#   wheel encoder odometry, and fiducial AprilTag / reflective pole landmarks.
+# Key Adaptations:
+#   - Point-level covariance weighting prevents noisy blindspot LiDAR from degrading
+#     long-range roof LiDAR accuracy while filling near-field blind zones.
+#   - Tightly-coupled wheel velocity observation with Mahalanobis chi^2 slip rejection.
+#   - Soft Z-velocity damping + native 6-DoF AprilTag & 3-DoF reflective pole fusion.
+# ==============================================================================
+
+platform:
+  type: "UGV"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: true
+  enable_wheel_odometry: true
+  enable_z_damping: true
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815        # 3-DoF 95% chi-square wheel slip gate
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 200.0
+    gravity_norm_mps2: 9.81
+    accel_noise_cov: {diagonal: [1.0e-3, 1.0e-3, 1.0e-3]}
+    gyro_noise_cov:  {diagonal: [1.0e-4, 1.0e-4, 1.0e-4]}
+    accel_bias_rw_cov: {diagonal: [1.0e-6, 1.0e-6, 1.0e-6]}
+    gyro_bias_rw_cov:  {diagonal: [1.0e-7, 1.0e-7, 1.0e-7]}
+
+  lidars:
+    - sensor_id: 0
+      name: "roof_primary_hesai_xt32"
+      model: "hesai_xt32"
+      scan_rate_hz: 10.0
+      min_range_m: 0.5
+      max_range_m: 100.0
+      range_noise_std_m: 0.01             # +-1 cm high-precision primary LiDAR
+      angle_noise_std_rad: 0.0005
+      self_occlusion_box:
+        enabled: true
+        min_bound: [-0.65, -0.45, -0.60]
+        max_bound: [0.65, 0.45, 0.10]
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_roof"
+        rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+        translation: [0.15, 0.0, 0.55]
+        time_offset_sec: 0.0
+
+    - sensor_id: 1
+      name: "front_blindspot_mid360"
+      model: "livox_mid360"
+      scan_rate_hz: 15.0
+      min_range_m: 0.2
+      max_range_m: 40.0
+      range_noise_std_m: 0.03             # +-3 cm wide-FoV blindspot solid-state LiDAR
+      angle_noise_std_rad: 0.0015
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_front"
+        rotation: {w: 0.9961947, x: 0.0, y: 0.0871557, z: 0.0}  # 10 deg downward tilt
+        translation: [0.52, 0.0, 0.12]
+        time_offset_sec: 0.0020
+
+  wheel_odom:
+    enabled: true
+    sensor_id: 0
+    velocity_cov: {diagonal: [2.5e-3, 1.0e-3, 1.0e-3]}
+    extrinsic:
+      parent_frame: "imu_link"
+      child_frame: "wheel_base"
+      rotation: {w: 1.0, x: 0.0, y: 0.0, z: 0.0}
+      translation: [-0.10, 0.0, -0.25]
+      time_offset_sec: 0.0
+
+  gnss:
+    enabled: false
+
+  cameras:
+    - sensor_id: 0
+      name: "front_apriltag_camera"
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "camera_front"
+        rotation: {w: 0.5, x: -0.5, y: 0.5, z: -0.5}
+        translation: [0.55, 0.0, 0.20]
+        time_offset_sec: 0.001
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.05                # 20 Hz deterministic chassis control rate
+    latency_guard_sec: 0.01
+    sensor_offline_timeout_sec: 0.50      # Auto-fallback if blindspot LiDAR disconnects
+    ieskf_max_iterations: 5
+    ieskf_convergence_eps: 1.0e-4
+    estimate_lidar_extrinsics: false
+    ivox_resolution_m: 0.4
+    ivox_max_voxels: 150000
+    degeneracy_eigenvalue_threshold: 100.0
+  backend:
+    keyframe_translation_m: 0.5
+    keyframe_rotation_rad: 0.2618
+    submap_keyframe_count: 20
+    enable_loop_closure: true
+    enable_rtk_fusion: false
+    enable_landmark_fusion: true
+  localization:
+    correction_rate_hz: 4.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 45.0
+    scan_to_map_truncation_dist_m: 0.30   # Rejects warehouse pallets/forklifts/workers
+    max_translation_correction_speed_mps: 0.25
+    max_rotation_correction_speed_radps: 0.15
+    correction_smoothing_alpha: 0.30
+    tracking_min_inlier_ratio: 0.38
+    lost_inlier_ratio_threshold: 0.15
+    lost_consecutive_frames: 5
+    reloc_descriptor_top_k: 6
+    reloc_significance_ratio: 1.25
+
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/imu/data"
+  wheel_odom_topic: "/wheel/odom"
+  landmark_topic: "/landmarks/observations"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/lidar_roof/points"
+      msg_type: "PointCloud2"
+    - sensor_id: 1
+      topic: "/lidar_front/custom_msg"
+      msg_type: "LivoxCustomMsg"

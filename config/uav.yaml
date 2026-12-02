@@ -1,0 +1,128 @@
+# ==============================================================================
+# OmniCarto-3D Platform Template 1: UAV (High-Agility Aerial Drone)
+# ==============================================================================
+# Target Hardware: Quadrotor / Hexarotor with dual solid-state LiDARs (e.g.
+#   forward-tilted Livox Mid-360 + downward-facing Mid-360) + 200-400 Hz MEMS IMU.
+# Key Adaptations:
+#   - High-rate 50 Hz sliding-window slicing (slice_period_sec: 0.02) minimizes
+#     continuous-time linearization error during aggressive 6-DoF roll/pitch maneuvers.
+#   - Ground/wheel/NHC constraints strictly disabled (aerial 6-DoF flight).
+#   - Elevated IMU saturation ceiling (120 m/s^2, 35 rad/s) & gravity alignment.
+# ==============================================================================
+
+platform:
+  type: "UAV"
+  base_frame_id: "base_link"
+  enable_non_holonomic_constraint: false
+  enable_wheel_odometry: false
+  enable_z_damping: false
+  enable_gravity_alignment: true
+  wheel_slip_chi2_threshold: 7.815
+
+sensors:
+  imu:
+    sensor_id: 0
+    frame_id: "imu_link"
+    rate_hz: 200.0
+    gravity_norm_mps2: 9.81
+    accel_noise_cov: {diagonal: [2.5e-3, 2.5e-3, 3.6e-3]}   # Accounts for rotor vibration
+    gyro_noise_cov:  {diagonal: [2.0e-4, 2.0e-4, 2.0e-4]}
+    accel_bias_rw_cov: {diagonal: [1.0e-5, 1.0e-5, 1.0e-5]}
+    gyro_bias_rw_cov:  {diagonal: [1.0e-6, 1.0e-6, 1.0e-6]}
+
+  lidars:
+    - sensor_id: 0
+      name: "uav_forward_mid360"
+      model: "livox_mid360"
+      scan_rate_hz: 10.0
+      min_range_m: 0.4
+      max_range_m: 70.0
+      range_noise_std_m: 0.02
+      angle_noise_std_rad: 0.0012
+      self_occlusion_box:
+        enabled: true
+        min_bound: [-0.35, -0.35, -0.20]
+        max_bound: [0.35, 0.35, 0.25]
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_front"
+        rotation: {w: 0.9914449, x: 0.0, y: 0.1305262, z: 0.0}  # 15 deg pitch down
+        translation: [0.12, 0.0, 0.04]
+        time_offset_sec: 0.0
+
+    - sensor_id: 1
+      name: "uav_nadir_lidar"
+      model: "livox_avia"
+      scan_rate_hz: 10.0
+      min_range_m: 0.5
+      max_range_m: 90.0
+      range_noise_std_m: 0.02
+      angle_noise_std_rad: 0.0010
+      extrinsic:
+        parent_frame: "imu_link"
+        child_frame: "lidar_down"
+        rotation: {w: 0.7071068, x: 0.0, y: 0.7071068, z: 0.0}  # 90 deg nadir
+        translation: [0.0, 0.0, -0.08]
+        time_offset_sec: 0.0
+
+  wheel_odom:
+    enabled: false
+
+  gnss:
+    enabled: true
+    sensor_id: 0
+    frame_id: "gnss_antenna"
+    parent_frame: "imu_link"
+    lever_arm_in_imu: [-0.05, 0.0, 0.18]
+    time_offset_sec: 0.0
+    z_cov_scale: 2.0
+    max_hdop: 2.2
+
+algorithm:
+  mode: "MAPPING"
+  frontend:
+    slice_period_sec: 0.02                # 50 Hz high-agility slicing
+    latency_guard_sec: 0.005
+    sensor_offline_timeout_sec: 0.30
+    ieskf_max_iterations: 5
+    ieskf_convergence_eps: 1.0e-4
+    estimate_lidar_extrinsics: false
+    ivox_resolution_m: 0.5
+    ivox_max_voxels: 120000
+    degeneracy_eigenvalue_threshold: 80.0
+  backend:
+    keyframe_translation_m: 0.8
+    keyframe_rotation_rad: 0.2618         # ~15 deg
+    submap_keyframe_count: 20
+    enable_loop_closure: true
+    enable_rtk_fusion: true
+    enable_landmark_fusion: false
+  localization:
+    correction_rate_hz: 4.0
+    fixed_lag_window_size: 10
+    local_map_extract_radius_m: 50.0
+    scan_to_map_truncation_dist_m: 0.35
+    max_translation_correction_speed_mps: 0.50
+    max_rotation_correction_speed_radps: 0.30
+    correction_smoothing_alpha: 0.35
+    tracking_min_inlier_ratio: 0.35
+    lost_inlier_ratio_threshold: 0.15
+    lost_consecutive_frames: 5
+    reloc_descriptor_top_k: 6
+    reloc_significance_ratio: 1.20
+
+# ROS2 Adapter Topic & TF Bindings (ignored by pure C++ omnicarto_core)
+ros2:
+  map_frame: "map"
+  odom_frame: "odom"
+  base_frame: "base_link"
+  publish_odom_tf: true
+  imu_topic: "/uav/imu/data"
+  gnss_topic: "/uav/rtk/fix"
+  lidar_topics:
+    - sensor_id: 0
+      topic: "/uav/lidar_front/points"
+      msg_type: "PointCloud2"             # Supported: "PointCloud2" | "LivoxCustomMsg"
+    - sensor_id: 1
+      topic: "/uav/lidar_down/points"
+      msg_type: "PointCloud2"
