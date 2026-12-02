@@ -10,6 +10,10 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   # ----------------------------------------------------------------------------
   # Matrix 1: Pure C++17 Core WITHOUT GTSAM (Native Sparse Manifold Solver)
@@ -110,7 +114,8 @@ jobs:
             ros-humble-visualization-msgs \
             ros-humble-rosbag2-cpp \
             ros-humble-rosbag2-storage-default-plugins \
-            ros-humble-rosidl-default-generators
+            ros-humble-rosidl-default-generators \
+            ros-humble-ros2lifecycle
 
       - name: Colcon Build (`omnicarto_core` + `omnicarto_ros2`)
         run: |
@@ -159,12 +164,13 @@ jobs:
             libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
             libprotobuf-dev protobuf-compiler \
             libzstd-dev liblz4-dev zlib1g-dev
-          cmake -S . -B build/omnicarto_core \
+          cmake -S omnicarto_core -B build/omnicarto_core \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-            -DBUILD_ROS2=OFF \
             -DBUILD_TESTS=OFF \
             -DOMNICARTO_USE_GTSAM=OFF
           cmake --build build/omnicarto_core --target config_validator_cli omap_cli -j"$(nproc)"
+          test -x build/omnicarto_core/config_validator_cli
+          test -x build/omnicarto_core/omap_cli
 
       - name: Install FastAPI Backend Dependencies & Run Pytest
         run: |

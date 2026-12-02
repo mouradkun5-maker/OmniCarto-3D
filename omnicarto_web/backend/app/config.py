@@ -91,6 +91,7 @@ class StudioSettings:
             self.config_validator_cli = _find_binary(
                 [
                     ws / "build" / "omnicarto_core" / "config_validator_cli",
+                    ws / "build" / "omnicarto_core" / "omnicarto_core" / "config_validator_cli",
                     ws / "install" / "omnicarto_core" / "bin" / "config_validator_cli",
                     ws / "build" / "tools" / "config_validator_cli" / "config_validator_cli",
                 ],
@@ -100,6 +101,7 @@ class StudioSettings:
             self.omap_cli = _find_binary(
                 [
                     ws / "build" / "omnicarto_core" / "omap_cli",
+                    ws / "build" / "omnicarto_core" / "omnicarto_core" / "omap_cli",
                     ws / "install" / "omnicarto_core" / "bin" / "omap_cli",
                     ws / "build" / "tools" / "omap_cli" / "omap_cli",
                 ],

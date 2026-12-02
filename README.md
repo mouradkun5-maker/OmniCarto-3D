@@ -1,5 +1,10 @@
 # OmniCarto-3D
 
+[![CI](https://github.com/mouradkun5-maker/OmniCarto-3D/actions/workflows/ci.yml/badge.svg)](https://github.com/mouradkun5-maker/OmniCarto-3D/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+[![C++17](https://img.shields.io/badge/C%2B%2B-17-00599C.svg)](omnicarto_core/CMakeLists.txt)
+[![ROS 2](https://img.shields.io/badge/ROS_2-Humble-22314E.svg)](omnicarto_ros2/package.xml)
+
 多激光雷达紧耦合 3D LIO-SLAM，外加一套 Cartographer 风格的 C++ 工程底座和一个浏览器运维台。
 
 算法这一层是点级时间切片 + 广义 IESKF + 6 轴退化处理 + ScanContext3D 回环；工程这一层是无 ROS 依赖的纯 C++17 核心、版本化 `.omap` 地图、确定性离线跑包、双速率纯定位。两者装在同一个 `MapBuilder` 门面后面，ROS 2 节点、离线 CLI 和 Web 控制台都只是它的调用方。
