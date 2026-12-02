@@ -40,6 +40,7 @@ jobs:
             -DBUILD_ROS2=OFF \
             -DBUILD_TESTS=ON \
             -DOMNICARTO_USE_GTSAM=OFF
+          grep -q "OMNICARTO_HAS_PROTOBUF=1" build_native/omnicarto_core/CMakeFiles/omnicarto_core.dir/flags.make
           cmake --build build_native -j"$(nproc)"
 
       - name: Run GoogleTest Suites
