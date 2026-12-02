@@ -28,9 +28,11 @@ def _resolve_repo_root() -> str:
 
 
 def _build_actions(context, *args, **kwargs):
-    config_path = os.path.expanduser(LaunchConfiguration("config_path").perform(context))
+    config_path = os.path.expanduser(LaunchConfiguration("config_path").perform(context).strip())
     mode = LaunchConfiguration("mode").perform(context).strip().upper()
-    map_path = os.path.expanduser(LaunchConfiguration("map_path").perform(context))
+    map_path = os.path.expanduser(LaunchConfiguration("map_path").perform(context).strip())
+    omap_path = os.path.expanduser(LaunchConfiguration("omap_path").perform(context).strip())
+    resolved_map_path = map_path or omap_path
     port = LaunchConfiguration("port").perform(context).strip()
     data_roots = LaunchConfiguration("data_roots").perform(context).strip()
     autostart = LaunchConfiguration("autostart").perform(context).strip().lower() in (
@@ -55,7 +57,7 @@ def _build_actions(context, *args, **kwargs):
                 {
                     "config_path": config_path,
                     "initial_mode": mode,
-                    "omap_path": map_path,
+                    "omap_path": resolved_map_path,
                     "publish_odom_tf": True,
                     "autostart": autostart,
                     "use_sim_time": use_sim_time,
@@ -91,6 +93,11 @@ def generate_launch_description():
                 "map_path",
                 default_value="",
                 description="Prior .omap path when mode:=PURE_LOCALIZATION",
+            ),
+            DeclareLaunchArgument(
+                "omap_path",
+                default_value="",
+                description="Alias for `map_path` (compatible with omnicarto.launch.py)",
             ),
             DeclareLaunchArgument(
                 "port",

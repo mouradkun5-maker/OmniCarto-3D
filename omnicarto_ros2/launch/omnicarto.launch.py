@@ -2,58 +2,39 @@ import os
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import LifecycleNode, Node
 
 
-def generate_launch_description():
+def _build_nodes(context, *args, **kwargs):
     pkg_share = get_package_share_directory("omnicarto_ros2")
 
-    platform_arg = DeclareLaunchArgument(
-        "platform",
-        default_value="ugv_diff",
-        description="Platform template name in config/ (uav | ugv_diff | legged | handheld_rtk)",
-    )
-    config_path_arg = DeclareLaunchArgument(
-        "config_path",
-        default_value="",
-        description="Optional explicit path to a YAML config file (overrides `platform`)",
-    )
-    mode_arg = DeclareLaunchArgument(
-        "mode",
-        default_value="MAPPING",
-        description="Initial operating mode: MAPPING or PURE_LOCALIZATION",
-    )
-    omap_path_arg = DeclareLaunchArgument(
-        "omap_path",
-        default_value="",
-        description="Path to frozen `.omap` map file when mode:=PURE_LOCALIZATION",
-    )
-    publish_odom_tf_arg = DeclareLaunchArgument(
-        "publish_odom_tf",
-        default_value="true",
-        description="Whether OmniCartoNode broadcasts the `odom -> base_link` TF transform",
-    )
-    autostart_arg = DeclareLaunchArgument(
-        "autostart",
-        default_value="true",
-        description="Automatically transition LifecycleNode through configure -> activate",
-    )
-    use_rviz_arg = DeclareLaunchArgument(
-        "use_rviz",
-        default_value="false",
-        description="Launch RViz2 with preset OmniCarto-3D diagnostic layout",
-    )
-    use_sim_time_arg = DeclareLaunchArgument(
-        "use_sim_time",
-        default_value="false",
-        description="Use /clock simulation time",
-    )
+    platform = LaunchConfiguration("platform").perform(context).strip()
+    config_path = os.path.expanduser(LaunchConfiguration("config_path").perform(context).strip())
+    if not config_path:
+        config_path = os.path.join(pkg_share, "config", f"{platform}.yaml")
 
-    default_cfg = PathJoinSubstitution(
-        [pkg_share, "config", [LaunchConfiguration("platform"), ".yaml"]]
+    omap_path = os.path.expanduser(LaunchConfiguration("omap_path").perform(context).strip())
+    map_path = os.path.expanduser(LaunchConfiguration("map_path").perform(context).strip())
+    resolved_omap = omap_path or map_path
+
+    mode = LaunchConfiguration("mode").perform(context).strip().upper()
+    publish_odom_tf = LaunchConfiguration("publish_odom_tf").perform(context).strip().lower() in (
+        "true",
+        "1",
+        "yes",
+    )
+    autostart = LaunchConfiguration("autostart").perform(context).strip().lower() in (
+        "true",
+        "1",
+        "yes",
+    )
+    use_sim_time = LaunchConfiguration("use_sim_time").perform(context).strip().lower() in (
+        "true",
+        "1",
+        "yes",
     )
 
     omnicarto_lifecycle_node = LifecycleNode(
@@ -64,12 +45,12 @@ def generate_launch_description():
         output="screen",
         parameters=[
             {
-                "config_path": default_cfg,
-                "initial_mode": LaunchConfiguration("mode"),
-                "omap_path": LaunchConfiguration("omap_path"),
-                "publish_odom_tf": LaunchConfiguration("publish_odom_tf"),
-                "autostart": LaunchConfiguration("autostart"),
-                "use_sim_time": LaunchConfiguration("use_sim_time"),
+                "config_path": config_path,
+                "initial_mode": mode,
+                "omap_path": resolved_omap,
+                "publish_odom_tf": publish_odom_tf,
+                "autostart": autostart,
+                "use_sim_time": use_sim_time,
             }
         ],
     )
@@ -84,17 +65,57 @@ def generate_launch_description():
         output="screen",
     )
 
+    return [omnicarto_lifecycle_node, rviz_node]
+
+
+def generate_launch_description():
     return LaunchDescription(
         [
-            platform_arg,
-            config_path_arg,
-            mode_arg,
-            omap_path_arg,
-            publish_odom_tf_arg,
-            autostart_arg,
-            use_rviz_arg,
-            use_sim_time_arg,
-            omnicarto_lifecycle_node,
-            rviz_node,
+            DeclareLaunchArgument(
+                "platform",
+                default_value="ugv_diff",
+                description="Platform template name in config/ (uav | ugv_diff | legged | handheld_rtk)",
+            ),
+            DeclareLaunchArgument(
+                "config_path",
+                default_value="",
+                description="Optional explicit path to a YAML config file (overrides `platform`)",
+            ),
+            DeclareLaunchArgument(
+                "mode",
+                default_value="MAPPING",
+                description="Initial operating mode: MAPPING or PURE_LOCALIZATION",
+            ),
+            DeclareLaunchArgument(
+                "omap_path",
+                default_value="",
+                description="Path to frozen `.omap` map file when mode:=PURE_LOCALIZATION",
+            ),
+            DeclareLaunchArgument(
+                "map_path",
+                default_value="",
+                description="Alias for `omap_path` (compatible with omnicarto_studio.launch.py)",
+            ),
+            DeclareLaunchArgument(
+                "publish_odom_tf",
+                default_value="true",
+                description="Whether OmniCartoNode broadcasts the `odom -> base_link` TF transform",
+            ),
+            DeclareLaunchArgument(
+                "autostart",
+                default_value="true",
+                description="Automatically transition LifecycleNode through configure -> activate",
+            ),
+            DeclareLaunchArgument(
+                "use_rviz",
+                default_value="false",
+                description="Launch RViz2 with preset OmniCarto-3D diagnostic layout",
+            ),
+            DeclareLaunchArgument(
+                "use_sim_time",
+                default_value="false",
+                description="Use /clock simulation time",
+            ),
+            OpaqueFunction(function=_build_nodes),
         ]
     )

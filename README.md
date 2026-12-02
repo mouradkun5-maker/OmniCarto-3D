@@ -141,43 +141,64 @@ flowchart LR
 
 推荐 Ubuntu 22.04 + ROS 2 Humble。只用纯 C++ 核心，或只跑 Web 的 `--mock` 模式时不需要 ROS 2。
 
-### 纯 C++ 核心与 CLI 工具
+### 纯 C++ 核心与 CLI 工具（无 ROS 依赖）
 
 ```bash
-sudo apt-get install -y --no-install-recommends \
+sudo apt-get update && sudo apt-get install -y --no-install-recommends \
   build-essential cmake pkg-config \
   libeigen3-dev libtbb-dev libyaml-cpp-dev libspdlog-dev \
   libprotobuf-dev protobuf-compiler \
   libzstd-dev liblz4-dev zlib1g-dev libgtest-dev
 
-cmake -S . -B build -DBUILD_ROS2=OFF -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure
+cmake -S . -B build_native -DBUILD_ROS2=OFF -DBUILD_TESTS=ON -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build_native -j"$(nproc)"
+ctest --test-dir build_native --output-on-failure
 ```
 
-产物：`omap_cli`、`config_validator_cli` 和全部核心单测。
+产物位于 `build_native/omnicarto_core/`（含 `omap_cli`、`config_validator_cli` 和 10 个核心单测）。使用独立构建目录 `build_native` 可避免与后续 `colcon build` 的 `build/` 目录冲突。
 
-### ROS 2 工作空间
+### ROS 2 Humble 完整工作空间
 
 ```bash
+sudo apt-get update && sudo apt-get install -y --no-install-recommends \
+  python3-colcon-common-extensions \
+  ros-humble-ament-cmake-gtest ros-humble-fastcdr \
+  ros-humble-rclcpp-lifecycle ros-humble-rclcpp-components \
+  ros-humble-tf2 ros-humble-tf2-ros \
+  ros-humble-sensor-msgs ros-humble-nav-msgs \
+  ros-humble-geometry-msgs ros-humble-visualization-msgs \
+  ros-humble-rosbag2-cpp ros-humble-rosbag2-storage-default-plugins \
+  ros-humble-rosidl-default-generators ros-humble-ros2lifecycle
+
 source /opt/ros/humble/setup.bash
 colcon build --packages-select omnicarto_core omnicarto_ros2 \
   --cmake-args -DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_TESTING=ON
 source install/setup.bash
 ```
 
-装了 `ros-humble-gtsam` 会自动启用 GTSAM 因子图后端，没装则使用内置的稀疏流形求解器。
+可选安装 `sudo apt-get install -y ros-humble-gtsam` 后重新 `colcon build`，会自动启用 GTSAM 4.2 因子图后端；未安装时使用内置稀疏流形求解器。
 
-### Web 控制台
+### Web 控制台（OmniCarto Studio）
 
 需要 Python ≥ 3.10、Node.js ≥ 20。
 
 ```bash
-pip install -r omnicarto_web/backend/requirements.txt
+# 如需在 ROS 2 Humble 下启用 LIVE_ROS2 实时桥接，必须安装到系统 Python 3.10（与 rclpy ABI 匹配，避开 Conda 环境）：
+/usr/bin/python3 -m pip install --user -r omnicarto_web/backend/requirements.txt
+
+# 仅使用 OFFLINE 或 --mock 模式时，也可直接安装到当前 Python：
+# pip install -r omnicarto_web/backend/requirements.txt
+
+# 构建前端静态产物（输出至 omnicarto_web/backend/static/，单端口托管）
 cd omnicarto_web/frontend && npm install && npm run build && cd ../..
 ```
 
-构建产物输出到 `omnicarto_web/backend/static/`，由后端在同一端口托管。
+验证系统 Python 可同时导入 `rclpy` 与 `fastapi`：
+
+```bash
+source /opt/ros/humble/setup.bash && source install/setup.bash
+/usr/bin/python3 -c "import rclpy, fastapi, uvicorn, omnicarto_ros2; print('LIVE_ROS2 READY')"
+```
 
 ### Docker
 
@@ -191,18 +212,29 @@ docker compose -f docker/docker-compose.yml --profile studio up omnicarto_studio
 
 ## 使用
 
-### 1. 数据包体检
+> 运行任何 ROS 2 节点、launch 文件或 `offline_runner` 前，请先在当前终端执行：
+> `source /opt/ros/humble/setup.bash && source install/setup.bash`
 
-接入新数据集前先体检。脚本检查话题清单与速率、PointCloud2 字段布局与时间戳格式、IMU 静止段比力模长（区分 m/s² 与 g、符号是否取反）、GNSS 状态分布、冲突的 `/tf`。支持 ROS 2 `.db3` / `.mcap`，ROS 1 `.bag` 会转成 MCAP。
+### 1. 数据包体检与 ROS 1 转换
+
+接入新数据集前先跑体检脚本。脚本会检查话题清单与速率、PointCloud2 字段布局与时间戳格式、IMU 静止段比力模长（区分 m/s² 与 g、符号是否取反）、GNSS 状态分布以及冲突的 `/tf`。支持 ROS 2 `.db3` / `.mcap` 和 ROS 1 `.bag`；传入 ROS 1 `.bag` 且指定 `--convert-out` 时默认转为 ROS 2 `sqlite3`（`.db3`，也可加 `--dst-storage mcap`）。
 
 ```bash
-python3 tools/dataset/inspect_and_convert_bag.py <bag_path>
+# 体检 ROS 2 数据包
+python3 tools/dataset/inspect_and_convert_bag.py dataset/tnp_01/tnp_01_ros2_db3
+
+# ROS 1 .bag 转换并体检（需安装 rosbags：pip install rosbags）
+python3 tools/dataset/inspect_and_convert_bag.py dataset/tnp_01/tnp_01.bag \
+  --convert-out dataset/tnp_01/tnp_01_ros2_db3
 ```
 
 ### 2. 离线建图
 
 ```bash
-build/omnicarto_ros2/offline_runner \
+source /opt/ros/humble/setup.bash && source install/setup.bash
+mkdir -p output
+
+ros2 run omnicarto_ros2 offline_runner \
   --bag dataset/tnp_01/tnp_01_ros2_db3 \
   --config config/datasets/ntu_viral.yaml \
   --mode mapping \
@@ -216,7 +248,7 @@ build/omnicarto_ros2/offline_runner \
 | 选项 | 作用 |
 | :-- | :-- |
 | `--output-pcd <x.pcd\|.ply>` | 额外导出着色全局点云 |
-| `--export_viz_mcap <x.mcap>` | 导出可在 Foxglove 里看的轻量 MCAP |
+| `--export_viz_mcap <x.mcap>` | 导出可在 Foxglove 里查看的轻量 MCAP |
 | `--sort_window_sec <s>` | 排序窗口，默认 1.0；日志提示迟到消息时调大 |
 | `--max_pending_tasks <N>` | 后端任务队列背压上限，默认 6 |
 | `--initial-pose x y z yaw_rad` | 指定初始位姿 |
@@ -233,55 +265,94 @@ python3 tools/benchmark/evaluate_and_plot.py \
   --stats-json output/tnp01_stats.json --out-dir output/eval
 ```
 
-输出 APE/RPE 指标、`ape_xy_trajectory.png`、`xyz_vs_time.png`、`ape_error_distribution.png` 和 `report.md`。没有真值时会改出 3D 轨迹视图和首尾闭合误差图。加 `--no-align` 可关闭 SE(3) 对齐。
+输出 APE/RPE 指标、`ape_xy_trajectory.png`、`xyz_vs_time.png`、`ape_error_distribution.png` 和 `report.md`。不传 `--gt` 时会改出 3D 轨迹视图和首尾闭合误差图。加 `--no-align` 可关闭 SE(3) 对齐。
 
-### 4. 纯定位
+### 4. 离线纯定位
 
 ```bash
-build/omnicarto_ros2/offline_runner \
-  --bag <bag> --config <config.yaml> \
-  --mode localization --input-omap output/tnp01.omap \
+source /opt/ros/humble/setup.bash && source install/setup.bash
+
+ros2 run omnicarto_ros2 offline_runner \
+  --bag dataset/tnp_01/tnp_01_ros2_db3 \
+  --config config/datasets/ntu_viral.yaml \
+  --mode localization \
+  --input-omap output/tnp01.omap \
+  --output-tum output/tnp01_loc.tum \
   --initial-pose 0 0 0 0
 ```
 
-### 5. 地图工具
+### 5. 地图工具（`omap_cli`）
+
+`colcon build` 后位于 `install/omnicarto_core/bin/omap_cli`（纯 C++ 独立构建位于 `build_native/omnicarto_core/omap_cli`）：
 
 ```bash
-build/omnicarto_core/omap_cli info output/tnp01.omap
-build/omnicarto_core/omap_cli crop output/tnp01.omap out.omap --min -20 -20 -2 --max 20 20 10
-build/omnicarto_core/omap_cli export_pcd output/tnp01.omap out.pcd --color elevation --voxel 0.2 --binary
-build/omnicarto_core/omap_cli list_landmarks output/tnp01.omap
+install/omnicarto_core/bin/omap_cli info output/tnp01.omap
+install/omnicarto_core/bin/omap_cli crop output/tnp01.omap output/cropped.omap --min -20 -20 -2 --max 20 20 10
+install/omnicarto_core/bin/omap_cli export_pcd output/tnp01.omap output/tnp01.pcd --color elevation --voxel 0.2 --binary
+install/omnicarto_core/bin/omap_cli list_landmarks output/tnp01.omap
 ```
 
-### 6. 配置校验
+### 6. 配置校验（`config_validator_cli`）
+
+`colcon build` 后位于 `install/omnicarto_core/bin/config_validator_cli`（纯 C++ 独立构建位于 `build_native/omnicarto_core/config_validator_cli`）：
 
 ```bash
-build/omnicarto_core/config_validator_cli --config config/datasets/ntu_viral.yaml
+install/omnicarto_core/bin/config_validator_cli --config config/datasets/ntu_viral.yaml
 # 三层模式
-build/omnicarto_core/config_validator_cli --platform config/platforms/platform_profile.yaml --sensor config/sensors/sensor_rig.yaml --preset config/presets/algorithm_preset.yaml
+install/omnicarto_core/bin/config_validator_cli \
+  --platform config/platforms/platform_profile.yaml \
+  --sensor config/sensors/sensor_rig.yaml \
+  --preset config/presets/algorithm_preset.yaml
 # 从 stdin 预校验
-cat my.yaml | build/omnicarto_core/config_validator_cli --stdin
+cat config/datasets/ntu_viral.yaml | install/omnicarto_core/bin/config_validator_cli --stdin
 ```
 
 stdout 只输出 JSON：`{"valid": ..., "errors": [{"field": "...", "message": "..."}], "summary": {...}}`。Web 端调用的就是这个二进制，两边的校验规则不会出现分歧。
 
-### 7. 在线运行（ROS 2）
+### 7. 在线运行与播包回放（ROS 2）
+
+**实车在线运行**（真实传感器，默认 `use_sim_time:=false`）：
 
 ```bash
+source /opt/ros/humble/setup.bash && source install/setup.bash
+
+# 在线建图
 ros2 launch omnicarto_ros2 omnicarto.launch.py \
   config_path:=$PWD/config/datasets/ntu_viral.yaml mode:=MAPPING
+
+# 在线纯定位（同时支持 map_path 或 omap_path，路径请用 $PWD / $HOME 或绝对路径）
+ros2 launch omnicarto_ros2 omnicarto.launch.py \
+  config_path:=$PWD/config/datasets/ntu_viral.yaml \
+  mode:=PURE_LOCALIZATION \
+  map_path:=$PWD/output/tnp01.omap
 ```
 
-节点是 Lifecycle 节点，`autostart:=true` 时自动 configure + activate。纯定位用 `mode:=PURE_LOCALIZATION map_path:=<x.omap>`。
+节点是 Lifecycle 节点，默认 `autostart:=true` 会自动 configure + activate；如需手动控制状态机可传 `autostart:=false`。
 
-回放公开数据集并在 RViz2 里看（`visualize_dataset.launch.py` 参数：`bag_path`、`config_file`、`mode`、`map_path`、`gt_tum_path`、`rate`）：
+**播包回放（配对使用 `use_sim_time:=true` 与 `--clock`）**：
 
 ```bash
-ros2 launch omnicarto_ros2 visualize_dataset.launch.py \
-  bag_path:=<bag_dir> config_file:=$PWD/config/datasets/ntu_viral.yaml
+# 终端 1：启动定位节点（或建图节点）
+source /opt/ros/humble/setup.bash && source install/setup.bash
+ros2 launch omnicarto_ros2 omnicarto.launch.py \
+  config_path:=$PWD/config/datasets/ntu_viral.yaml \
+  mode:=PURE_LOCALIZATION \
+  map_path:=$PWD/output/tnp01.omap \
+  use_sim_time:=true
+
+# 终端 2：发布仿真时钟回放数据包
+source /opt/ros/humble/setup.bash
+ros2 bag play dataset/tnp_01/tnp_01_ros2_db3 --clock
 ```
 
-也可以自己 `ros2 bag play <bag_dir> --clock`，再用 `use_sim_time:=true` 启动 `omnicarto.launch.py`。
+也可以直接用内置的一键 RViz2 回放 launch（参数：`bag_path`、`config_file`、`mode`、`map_path`、`gt_tum_path`、`rate`、`enable_rviz`、`enable_foxglove`）：
+
+```bash
+source /opt/ros/humble/setup.bash && source install/setup.bash
+ros2 launch omnicarto_ros2 visualize_dataset.launch.py \
+  bag_path:=$PWD/dataset/tnp_01/tnp_01_ros2_db3 \
+  config_file:=$PWD/config/datasets/ntu_viral.yaml
+```
 
 ---
 
@@ -294,22 +365,26 @@ ros2 launch omnicarto_ros2 visualize_dataset.launch.py \
 ./omnicarto_web/run_studio.sh --port 8080          # 自动探测 ROS 2 节点
 ```
 
-一条命令同时拉起 SLAM 节点和 Studio，配合 `ros2 bag play --clock` 回放：
+一条命令同时拉起 SLAM 节点和 Studio，另开终端 `ros2 bag play <bag_dir> --clock` 回放（纯定位模式将 `mode` 改为 `PURE_LOCALIZATION` 并加 `map_path:=$PWD/output/tnp01.omap`）：
 
 ```bash
+source /opt/ros/humble/setup.bash && source install/setup.bash
 ros2 launch omnicarto_ros2 omnicarto_studio.launch.py \
-  config_path:=$PWD/config/datasets/ntu_viral.yaml mode:=MAPPING use_sim_time:=true port:=8080
+  config_path:=$PWD/config/datasets/ntu_viral.yaml \
+  mode:=MAPPING \
+  use_sim_time:=true \
+  port:=8080
 ```
 
 三种运行态：
 
 | 状态 | 触发条件 | 可用功能 |
 | :-- | :-- | :-- |
-| `LIVE_ROS2` | 能 `import rclpy` 且 `omnicarto_node` 在线 | 全部，含实时话题、Lifecycle、服务 |
-| `OFFLINE` | 没有 ROS 2 或节点未启动 | 配置编辑、地图管理、数据体检、离线跑包与评测 |
+| `LIVE_ROS2` | 系统 Python 3.10 同时能 `import rclpy, fastapi` 且 `omnicarto_node` 在线 | 全部，含实时话题、Lifecycle、服务 |
+| `OFFLINE` | 没有 ROS 2、解释器缺 `rclpy` 或节点未启动 | 配置编辑、地图管理、数据体检、离线跑包与评测 |
 | `MOCK` | 加 `--mock` | 内置 10 Hz 双雷达仿真，用于前端开发和 E2E |
 
-节点中途上线会被热探测，不用重启 Studio。
+节点中途上线会被热探测，不用重启 Studio。若在 Conda 环境下启动后页面显示 `OFFLINE` / `UNINITIALIZED`，请按上文安装节用 `/usr/bin/python3 -m pip install --user -r omnicarto_web/backend/requirements.txt` 把后端依赖装入系统 Python 3.10。
 
 所有接收路径的接口（bag、map、config）都过 `OMNICARTO_DATA_ROOTS` 白名单沙箱，做 `realpath` 校验，拒绝路径穿越。配置保存流程是：先走 `config_validator_cli` 校验，再写临时文件、`os.replace` 原子落盘，旧文件保留为 `.bak`。
 
@@ -361,7 +436,7 @@ PYTHONPATH=$PWD/omnicarto_web/backend pytest -v omnicarto_web/backend/tests/    
 PYTHONPATH=$PWD/omnicarto_web/backend pytest -s -v omnicarto_web/tests/e2e/test_studio_e2e.py  # Playwright E2E
 ```
 
-E2E 覆盖四个工作区的完整流程，并包含一个 60 秒、10 Hz 持续推流的压测，期间在工作区之间来回切换 40 次，断言 WebGL 上下文不丢失、几何体计数不增长。[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 把以上全部放进 4 个矩阵任务。
+E2E 覆盖四个工作区的完整流程，并包含一个 60 秒、10 Hz 持续推流的压测，期间在工作区之间来回切换 40 次，断言 WebGL 上下文不丢失、几何体计数不增长（可在本地安装 Playwright 后按需执行）。[`.github/workflows/ci.yml`](.github/workflows/ci.yml) 在每次提交时自动运行 4 个矩阵任务：纯 C++ 核心（无 GTSAM）、纯 C++ 核心（GTSAM 4.2）、ROS 2 Humble 完整构建与 E2E、OmniCarto Studio 后端与前端测试。
 
 ---
 

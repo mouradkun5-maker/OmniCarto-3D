@@ -456,6 +456,18 @@ class LiveRos2Bridge(SlamBridgeBase):
         self._spin_thread = threading.Thread(target=self._spin_loop, daemon=True)
         self._spin_thread.start()
 
+        # Sync initial Lifecycle state from omnicarto_node (e.g., already 'active' under autostart:=true)
+        try:
+            if self._get_state_cli.wait_for_service(timeout_sec=1.0):
+                resp = await self._call_ros_service(
+                    self._get_state_cli, GetState.Request(), timeout_sec=1.5
+                )
+                label = str(getattr(resp.current_state, "label", "")).strip().lower()
+                if label:
+                    self._lifecycle_state = label
+        except Exception:
+            pass
+
     def _spin_loop(self) -> None:
         while self._running and self._rclpy.ok():
             try:
