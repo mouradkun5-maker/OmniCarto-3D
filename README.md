@@ -17,6 +17,7 @@
 
 ## 目录
 
+- [动态演示 / Demo](#动态演示--demo)
 - [特性](#特性)
 - [实测结果](#实测结果)
 - [架构](#架构)
@@ -28,6 +29,39 @@
 - [已知限制](#已知限制)
 - [目录结构](#目录结构)
 - [License](#license)
+
+---
+
+## 动态演示 / Demo
+
+以下三段均为真实 ROS 2 数据包在线回放与 `.omap` 资产操作的 `LIVE_ROS2` 实录（非合成 MOCK 数据）。
+
+### 1. 实时建图（Mapping）
+
+<img src="docs/assets/demo-mapping.gif" width="800" alt="NTU VIRAL tnp_01 双雷达实时建图">
+
+看双雷达点云（L0 青色 / L1 琥珀色）随飞行实时生长、全局点云持续累积，以及后端回环约束维持中庭墙面与屋顶桁架对齐（全序列实测累计 86 次回环，见下方实测结果）。  
+Watch dual-LiDAR scans (L0 cyan / L1 amber) grow in real time as the global map accumulates and backend loop closures keep the hall walls and roof trusses aligned (86 loops across the full run).
+
+> 出处：数据集 `NTU VIRAL tnp_01`（`tnp_01_ros2_db3`，截取 `01:00–01:40` 片段，2× 速） | 配置：[`config/datasets/ntu_viral.yaml`](config/datasets/ntu_viral.yaml) | 提交：`66a3f75`
+
+### 2. 纯定位（Pure Localization）
+
+<img src="docs/assets/demo-purelocalization.gif" width="800" alt="NTU VIRAL tnp_01 冻结底图纯定位">
+
+看载入冻结 `.omap` 先验底图后，实时双雷达扫描与底图结构紧贴重合，右侧 6-DoF 位姿数字与 `TRACKING` 状态在双速率 TF 纠偏下保持连续平滑、无阶跃跳变。  
+Watch live dual-LiDAR scans lock onto the frozen `.omap` prior map while the 6-DoF pose readout and `TRACKING` state stay smooth and jump-free under dual-rate TF correction.
+
+> 出处：数据集 `NTU VIRAL tnp_01`（`tnp_01_ros2_db3` + 先验地图 `tnp01.omap`，全程 1.5× 速） | 配置：[`config/datasets/ntu_viral.yaml`](config/datasets/ntu_viral.yaml) | 提交：`66a3f75`
+
+### 3. 地图裁剪（Map Cropping）
+
+<img src="docs/assets/demo-mapcrop.gif" width="800" alt="Map Studio 3D 包围盒交互裁剪">
+
+看在 Map Studio 中拖动右侧 6 轴包围盒滑块时，视口实时区分保留点云与待裁除区域，确认后直接调用 `omap_cli crop` 另存为干净的 `.omap` 地图资产。  
+Watch dragging the 6-axis bounding-box sliders in Map Studio preview retained vs. clipped points in real time before saving a clean `.omap` asset via `omap_cli crop`.
+
+> 出处：数据集 `NTU VIRAL tnp_01` 建图产物（`tnp_01_dual_lidar.omap` / `tnp01.omap`，全程 1.0× 原速） | 配置：[`config/datasets/ntu_viral.yaml`](config/datasets/ntu_viral.yaml) | 提交：`66a3f75`
 
 ---
 
@@ -390,25 +424,29 @@ ros2 launch omnicarto_ros2 omnicarto_studio.launch.py \
 
 ### 四个工作区
 
+> **说明**：以下四张静态截图均为 **界面示意，MOCK 数据**（`--mock` 合成点云，用于展示各工作区布局）；真实 ROS 2 数据包跑包与实操效果见顶部 [动态演示 / Demo](#动态演示--demo)。
+
 **Live Ops**：Lifecycle 命令条（Configure / Activate / Deactivate / Cleanup，自动高亮合法的下一步，危险操作二次确认）、MAPPING ↔ PURE_LOCALIZATION 热切换、Save Map；3D 视口按 `sensor_id` 给多雷达点云分色，外参有偏差时墙面会出现双影；点选重定位后在地面拖拽出方向箭头，松手下发 `(x, y, z, yaw)` 先验；右侧是跟踪状态、6 轴退化特征值、各雷达频率与时间偏移、RTK 状态、分阶段 P95 耗时。
 
-![Live Ops](docs/screenshots/live_ops.png)
+![Live Ops（界面示意，MOCK 数据）](docs/screenshots/live_ops.png)  
+<sub>*界面示意，MOCK 数据（`--mock` 合成仿真）*</sub>
 
 **Offline Workbench**：沙箱内选包 → 一键体检（检出 `invert_accel`、`imu_acc_unit_is_g` 等问题时可一键写入修复）→ 全速跑包（WebSocket 推进度、倍速、日志，支持进程组级中止）→ 自动评测并在同一页展示指标和图表。
 
-![Offline Workbench](docs/screenshots/offline_workbench.png)
+![Offline Workbench（界面示意，MOCK 数据）](docs/screenshots/offline_workbench.png)  
+<sub>*界面示意，MOCK 数据（`--mock` 合成仿真）*</sub>
 
 **Map Studio**：自动索引 `.omap` 的元数据（版本、子图/关键帧数、点数、地标、WGS84 锚点）；SoA 二进制流预览点云；六个滑块调整包围盒后调用 `omap_cli crop` 另存，或导出按高程/强度着色的 `.pcd` / `.ply`。
 
-![Map Studio](docs/screenshots/map_studio.png)
+![Map Studio（界面示意，MOCK 数据）](docs/screenshots/map_studio.png)  
+<sub>*界面示意，MOCK 数据（`--mock` 合成仿真）*</sub>
 
 **Config & Calib**：表单与 YAML 源码双模编辑，改动 400 ms 防抖后调用 C++ 校验，错误字段高亮并禁用保存；冻结当前多雷达帧后可拖动 `self_occlusion_box` 查看被剔除的车身点，也可用 1 mm / 0.05° 步长微调辅雷达 6-DoF 外参。滑块增量定义在 `base_link` 下的左乘 ΔT，写回时按 SE(3) 合成：
 
 `T_imu^{L,new} = (T_base^imu)^{-1} · ΔT_base · T_base^imu · T_imu^{L,old}`
 
-![Config & Calib](docs/screenshots/config_calib.png)
-
-> 上面四张截图是 `--mock` 模式下的界面，点云是合成数据。
+![Config & Calib（界面示意，MOCK 数据）](docs/screenshots/config_calib.png)  
+<sub>*界面示意，MOCK 数据（`--mock` 合成仿真）*</sub>
 
 ---
 
@@ -445,7 +483,7 @@ E2E 覆盖四个工作区的完整流程，并包含一个 60 秒、10 Hz 持续
 - 目前只在 Ubuntu 22.04 + ROS 2 Humble 上验证过，其他发行版没有测试。
 - `tnp_01` 的 APE 数字含起飞前静止段的固定偏置（见上文），不适合直接与只统计运动段的论文数字对比。
 - 实测数据集只有 NTU VIRAL `tnp_01` 和 M2DGR-Plus `parking1` 两个序列，没有做多序列的系统性基准。
-- Web 截图使用 MOCK 数据；实车 / 回放数据下的界面请自行运行 `omnicarto_studio.launch.py` 查看。
+- `OmniCarto Studio` 章节的四张静态截图使用 MOCK 数据做界面示意；真实跑包效果见顶部「动态演示 / Demo」章节。
 - Livox CustomMsg 目前走自带的 XCDR1 解码器，只覆盖测试过的消息布局。
 
 ---

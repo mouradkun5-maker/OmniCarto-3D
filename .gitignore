@@ -39,6 +39,8 @@ output/
 *.pcd
 *.ply
 *.zip
+demo/
+*.webm
 *.docx
 omnicarto_3d_3d_slam.md
 omnicarto_3d_3d_slam_agent.md
